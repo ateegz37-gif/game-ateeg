@@ -59,8 +59,8 @@ export function getSyncedNowMs(): number {
 }
 
 export function isUserRoomAdmin(user: User | null, room: FamilyRoom | null): boolean {
-  if (!user || !user.emailVerified) return false;
-  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) return true;
+  if (!user) return false;
+  if (user.emailVerified && user.email === BOOTSTRAPPED_ADMIN_EMAIL) return true;
   if (room && room.ownerUid === user.uid) return true;
   return false;
 }

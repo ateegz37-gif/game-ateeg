@@ -26,7 +26,9 @@ import {
 import {
   auth,
   formatFirebaseAuthError,
+  formatFirestoreErrorForUser,
   resolveGoogleRedirectAuth,
+  signInAsGuest,
   signInWithGoogle,
   signOutUser,
 } from './firebase';
@@ -125,6 +127,7 @@ export default function App() {
 
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [firestoreBannerError, setFirestoreBannerError] = useState<string | null>(null);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [walkieOpen, setWalkieOpen] = useState(false);
   const [activeCheer, setActiveCheer] = useState<ActiveCheer | null>(null);
@@ -197,6 +200,7 @@ export default function App() {
 
     const handleSubError = (err: unknown) => {
       console.error('Realtime room listener error:', err);
+      setFirestoreBannerError(formatFirestoreErrorForUser(err, 'خطأ في مزامنة قاعدة البيانات'));
     };
 
     const unsubRoom = subscribeToRoom(
@@ -465,11 +469,21 @@ export default function App() {
     }
   };
 
+  const handleSignInGuest = async () => {
+    setJoinError(null);
+    try {
+      await signInAsGuest();
+    } catch (err) {
+      setJoinError(formatFirebaseAuthError(err, 'تعذر إتمام الدخول السريع كضيف'));
+    }
+  };
+
   const handleSignOut = async () => {
     await signOutUser();
     setRoomId(null);
     setRoom(null);
     setPlayers([]);
+    setFirestoreBannerError(null);
     setView('join');
   };
 
@@ -482,6 +496,7 @@ export default function App() {
     if (!user) return;
     setJoining(true);
     setJoinError(null);
+    setFirestoreBannerError(null);
     try {
       const updatedProfile: SavedLocalProfile = {
         ...localProfile,
@@ -520,7 +535,7 @@ export default function App() {
       if (err instanceof Error && err.message === 'ROOM_FULL') {
         setJoinError('الغرفة ممتلئة حالياً (الحد الأقصى 10 أطفال في نفس السباق).');
       } else {
-        setJoinError('تعذر الانضمام للغرفة. تأكد من اتصال الإنترنت وحاول مرة أخرى.');
+        setJoinError(formatFirestoreErrorForUser(err, 'فشل الانضمام للغرفة في Firestore'));
       }
     } finally {
       setJoining(false);
@@ -534,7 +549,9 @@ export default function App() {
       playerId: currentPlayer.id,
       roundNumber: room.roundNumber,
       pointsDelta,
-    }).catch(() => {});
+    }).catch((err) => {
+      setFirestoreBannerError(formatFirestoreErrorForUser(err, 'فشل حفظ النقاط في Firestore'));
+    });
   };
 
   const handleToggleReadyNextRound = async (ready: boolean) => {
@@ -787,6 +804,19 @@ export default function App() {
           </div>
         )}
 
+        {firestoreBannerError && (
+          <div className="mb-4 flex items-start justify-between gap-3 rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-bold text-rose-800 break-words">
+            <span className="leading-relaxed">{firestoreBannerError}</span>
+            <button
+              type="button"
+              onClick={() => setFirestoreBannerError(null)}
+              className="shrink-0 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-extrabold text-rose-700 hover:bg-rose-100 cursor-pointer"
+            >
+              إغلاق
+            </button>
+          </div>
+        )}
+
         {view === 'join' && (
           <RoomJoinScreen
             user={user}
@@ -795,6 +825,7 @@ export default function App() {
             joining={joining}
             errorMsg={joinError}
             onSignIn={handleSignIn}
+            onSignInGuest={handleSignInGuest}
             onSignOut={handleSignOut}
             onJoinRoom={handleJoinRoom}
           />

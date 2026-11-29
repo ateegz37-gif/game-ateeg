@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { LogIn, KeyRound, Play, Users, LogOut, AlertCircle, Loader2 } from 'lucide-react';
+import { LogIn, KeyRound, Play, Users, LogOut, AlertCircle, Loader2, UserCheck } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { AgeLevel, CharacterId } from '../types';
 import { AGE_LEVELS, CHARACTERS } from '../data/characters';
@@ -23,6 +23,7 @@ interface RoomJoinScreenProps {
   joining: boolean;
   errorMsg: string | null;
   onSignIn: () => Promise<void>;
+  onSignInGuest: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onJoinRoom: (data: {
     name: string;
@@ -39,6 +40,7 @@ export function RoomJoinScreen({
   joining,
   errorMsg,
   onSignIn,
+  onSignInGuest,
   onSignOut,
   onJoinRoom,
 }: RoomJoinScreenProps) {
@@ -48,6 +50,7 @@ export function RoomJoinScreen({
   const [level, setLevel] = useState<AgeLevel>(initialProfile.level);
   const [roomCode, setRoomCode] = useState(initialProfile.roomCode || DEFAULT_ROOM_CODE);
   const [signingIn, setSigningIn] = useState(false);
+  const [signingInGuest, setSigningInGuest] = useState(false);
 
   const handleGoogleSignIn = async () => {
     soundEngine.playClick();
@@ -56,6 +59,16 @@ export function RoomJoinScreen({
       await onSignIn();
     } finally {
       setSigningIn(false);
+    }
+  };
+
+  const handleGuestSignIn = async () => {
+    soundEngine.playClick();
+    setSigningInGuest(true);
+    try {
+      await onSignInGuest();
+    } finally {
+      setSigningInGuest(false);
     }
   };
 
@@ -149,21 +162,41 @@ export function RoomJoinScreen({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={handleGoogleSignIn}
-              className="btn-tactile mx-auto flex w-full max-w-sm items-center justify-center gap-2.5 rounded-2xl border-b-4 border-sky-800 bg-sky-600 px-6 py-4 font-display text-base sm:text-lg font-black text-white hover:bg-sky-500 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-            >
-              {signingIn ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <LogIn className="h-5 w-5" />
-              )}
-              <span>
-                {signingIn ? 'جاري تسجيل الدخول بحساب Google...' : 'الدخول بحساب Google للانضمام'}
-              </span>
-            </button>
+            <div className="mx-auto flex w-full max-w-sm flex-col gap-3">
+              <button
+                type="button"
+                disabled={signingIn || signingInGuest}
+                onClick={handleGoogleSignIn}
+                className="btn-tactile flex w-full items-center justify-center gap-2.5 rounded-2xl border-b-4 border-sky-800 bg-sky-600 px-6 py-4 font-display text-base sm:text-lg font-black text-white hover:bg-sky-500 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {signingIn ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <LogIn className="h-5 w-5" />
+                )}
+                <span>
+                  {signingIn ? 'جاري تسجيل الدخول بحساب Google...' : 'الدخول بحساب Google للانضمام'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={signingIn || signingInGuest}
+                onClick={handleGuestSignIn}
+                className="btn-tactile flex w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-b-4 border-emerald-600 bg-emerald-50 px-6 py-3.5 font-display text-sm sm:text-base font-black text-emerald-900 hover:bg-emerald-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {signingInGuest ? (
+                  <Loader2 className="h-5 w-5 animate-spin text-emerald-700" />
+                ) : (
+                  <UserCheck className="h-5 w-5 text-emerald-700" />
+                )}
+                <span>
+                  {signingInGuest
+                    ? 'جاري الدخول السريع كضيف...'
+                    : 'الدخول السريع كضيف / بدون حساب'}
+                </span>
+              </button>
+            </div>
           </div>
         ) : (
           /* Step 2: Family Room Join Form */
@@ -172,7 +205,11 @@ export function RoomJoinScreen({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-bold text-emerald-900">
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-emerald-600 shrink-0" />
-                <span>متصل بحساب: {user.displayName || user.email}</span>
+                <span>
+                  {user.isAnonymous
+                    ? 'متصل بالدخول السريع كضيف (بدون حساب)'
+                    : `متصل بحساب: ${user.displayName || user.email}`}
+                </span>
               </div>
               <button
                 type="button"

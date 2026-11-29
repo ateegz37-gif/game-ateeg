@@ -5,6 +5,7 @@ import {
   getRedirectResult,
   GoogleAuthProvider,
   setPersistence,
+  signInAnonymously,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -12,36 +13,18 @@ import {
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 
-function pickCleanConfigValue(envVal: unknown, fallback: string): string {
-  const cleaned = typeof envVal === 'string' ? envVal.trim() : '';
-  return cleaned.length > 0 ? cleaned : fallback.trim();
-}
-
-const env = import.meta.env;
-
 const firebaseConfig = {
-  apiKey: pickCleanConfigValue(
-    env.VITE_FIREBASE_API_KEY,
-    'AIzaSyDpkW2JyTj_-WHlRbxB0_sG5ytjOFd2gxU'
-  ),
-  authDomain: pickCleanConfigValue(env.VITE_FIREBASE_AUTH_DOMAIN, 'ateeg-gam.firebaseapp.com'),
-  projectId: pickCleanConfigValue(env.VITE_FIREBASE_PROJECT_ID, 'ateeg-gam'),
-  storageBucket: pickCleanConfigValue(
-    env.VITE_FIREBASE_STORAGE_BUCKET,
-    'ateeg-gam.firebasestorage.app'
-  ),
-  messagingSenderId: pickCleanConfigValue(env.VITE_FIREBASE_MESSAGING_SENDER_ID, '221027412700'),
-  appId: pickCleanConfigValue(
-    env.VITE_FIREBASE_APP_ID,
-    '1:221027412700:web:40691ae26253395830e219'
-  ),
+  apiKey: 'AIzaSyDpkW2JyTj_-WHiRbxB0_sG5ytjOFd2gxU',
+  authDomain: 'ateeg-gam.firebaseapp.com',
+  projectId: 'ateeg-gam',
+  storageBucket: 'ateeg-gam.firebasestorage.app',
+  messagingSenderId: '221027412700',
+  appId: '1:221027412700:web:40691ae26253395830e219',
+  measurementId: 'G-RK1ZH1X62Q',
 };
 
-const customDatabaseId =
-  typeof env.VITE_FIREBASE_DATABASE_ID === 'string' ? env.VITE_FIREBASE_DATABASE_ID.trim() : '';
-
 const app = initializeApp(firebaseConfig);
-export const db = customDatabaseId ? getFirestore(app, customDatabaseId) : getFirestore(app);
+export const db = getFirestore(app);
 export const auth = getAuth(app);
 
 setPersistence(auth, browserLocalPersistence).catch(() => {
@@ -67,6 +50,7 @@ export enum OperationType {
 }
 
 export interface FirestoreErrorInfo {
+  code?: string;
   error: string;
   operationType: OperationType;
   path: string | null;
@@ -88,8 +72,20 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const errObj = error as { code?: unknown; message?: unknown } | null;
+  const code = typeof errObj?.code === 'string' && errObj.code ? errObj.code : undefined;
+  const message =
+    typeof errObj?.message === 'string' && errObj.message
+      ? errObj.message
+      : error instanceof Error
+      ? error.message
+      : String(error);
+
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    code,
+    error: message,
+    operationType,
+    path,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
@@ -102,8 +98,6 @@ export function handleFirestoreError(
           email: provider.email,
         })) || [],
     },
-    operationType,
-    path,
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
@@ -120,6 +114,44 @@ export function formatFirebaseAuthError(error: unknown, contextArabic?: string):
       : String(error);
   const technical = `${code}: ${message}`;
   return contextArabic ? `${contextArabic} (${technical})` : `خطأ المصادقة (${technical})`;
+}
+
+/**
+ * Extracts the exact Firebase error.code and error.message from either a raw FirebaseError
+ * or a JSON-wrapped handleFirestoreError error so real diagnostics are shown directly on screen.
+ */
+export function formatFirestoreErrorForUser(error: unknown, contextArabic?: string): string {
+  let code = '';
+  let message = '';
+  let path = '';
+
+  const errObj = error as { code?: unknown; message?: unknown } | null;
+  if (typeof errObj?.code === 'string' && errObj.code) {
+    code = errObj.code;
+  }
+  const rawMessage =
+    typeof errObj?.message === 'string' && errObj.message
+      ? errObj.message
+      : error instanceof Error
+      ? error.message
+      : String(error);
+
+  try {
+    const parsed = JSON.parse(rawMessage) as Partial<FirestoreErrorInfo>;
+    if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
+      code = parsed.code || code || 'firestore/error';
+      message = parsed.error;
+      if (parsed.path) path = ` [${parsed.path}]`;
+    } else {
+      message = rawMessage;
+    }
+  } catch {
+    message = rawMessage;
+  }
+
+  const finalCode = code || 'firestore/unknown-error';
+  const technical = `${finalCode}${path}: ${message}`;
+  return contextArabic ? `${contextArabic} — ${technical}` : technical;
 }
 
 /**
@@ -168,6 +200,14 @@ export async function signInWithGoogle(): Promise<User | null> {
 
     throw popupErr;
   }
+}
+
+/**
+ * Quick Guest Sign-In (Anonymous Authentication) without requiring a Google account.
+ */
+export async function signInAsGuest(): Promise<User> {
+  const cred = await signInAnonymously(auth);
+  return cred.user;
 }
 
 export async function signOutUser(): Promise<void> {
